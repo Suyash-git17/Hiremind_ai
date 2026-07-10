@@ -1,0 +1,29 @@
+[project]
+name = "hiremind-ai"
+version = "0.1.0"
+description = "Production-Ready Multi-Agent Resume Intelligence Platform"
+readme = "README.md"
+requires-python = ">=3.11"
+
+dependencies = [
+    "fastapi>=0.116.1",
+    "uvicorn[standard]>=0.35.0",
+
+    "python-dotenv>=1.1.1",
+    "pydantic>=2.11.7",
+    "pydantic-settings>=2.10.1",
+
+    "python-multipart>=0.0.20",
+
+    "langchain>=0.3.27",
+    "langgraph>=0.6.4",
+    "langchain-groq>=0.3.7",
+
+    "httpx>=0.28.1",
+
+    "structlog>=25.4.0",
+
+    "orjson>=3.11.2",
+
+    "rich>=14.1.0"
+]
