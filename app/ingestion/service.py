@@ -3,6 +3,7 @@ from pathlib import Path
 from app.chunking.text_chunker import text_chunker
 from app.ingestion.cleaner import TextCleaner
 from app.ingestion.extractor import PDFTextExtractor
+from app.metadata.metadata_generator import metadata_generator
 from app.parsers.resume_parser import resume_parser
 
 
@@ -12,23 +13,24 @@ TEXT_DIR.mkdir(parents=True, exist_ok=True)
 
 class IngestionService:
     """
-    Complete document ingestion pipeline.
+    Complete ingestion pipeline.
 
     PDF
-        ↓
-    Text Extraction
-        ↓
-    Text Cleaning
-        ↓
+      ↓
+    Extract Text
+      ↓
+    Clean Text
+      ↓
     Save TXT
-        ↓
-    Resume Parsing
-        ↓
-    Text Chunking
+      ↓
+    Parse Resume
+      ↓
+    Chunk Text
+      ↓
+    Generate Metadata
     """
 
     def __init__(self):
-
         self.extractor = PDFTextExtractor()
         self.cleaner = TextCleaner()
 
@@ -38,13 +40,13 @@ class IngestionService:
         pdf_path: Path,
     ):
 
-        # Extract text
+        # Extract
         text = self.extractor.extract(pdf_path)
 
-        # Clean text
+        # Clean
         cleaned_text = self.cleaner.clean(text)
 
-        # Save extracted text
+        # Save TXT
         output_file = TEXT_DIR / f"{resume_id}.txt"
 
         output_file.write_text(
@@ -52,16 +54,23 @@ class IngestionService:
             encoding="utf-8",
         )
 
-        # Parse resume
-        resume_parser.parse(
+        # Parse Resume
+        parsed_data = resume_parser.parse(
             resume_id=resume_id,
             text=cleaned_text,
         )
 
-        # Chunk text
-        text_chunker.chunk_text(
+        # Chunk Text
+        chunks = text_chunker.chunk_text(
             resume_id=resume_id,
             text=cleaned_text,
+        )
+
+        # Generate Metadata
+        metadata_generator.generate(
+            resume_id=resume_id,
+            chunks=chunks,
+            parsed_data=parsed_data,
         )
 
 
