@@ -44,6 +44,7 @@ class ResumeService:
             "phone": data.get("phone", ""),
             "github": data.get("github", ""),
             "linkedin": data.get("linkedin", ""),
+            "pdf_url": data.get("pdf_url", ""),
         }
 
 

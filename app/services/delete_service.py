@@ -1,96 +1,57 @@
-import json
-import shutil
-from pathlib import Path
-
 from fastapi import HTTPException
 
-from app.vectorstore.qdrant_service import qdrant_service
-
-
-UPLOAD_DIR = Path("data/uploads")
-PARSED_DIR = Path("data/parsed")
-METADATA_DIR = Path("data/metadata")
-TEXT_DIR = Path("data/extracted_text")
-CHUNKS_DIR = Path("data/chunks")
-HASH_INDEX = Path("data/hash_index.json")
+from app.supabase_client import supabase_client
+from app.core.logger import logger
 
 
 class DeleteService:
 
     def delete_resume(self, resume_id: str) -> dict:
         """
-        Delete a resume and all its associated data from every store.
+        Delete a resume and all its associated data from Supabase.
+        - DB rows deleted via CASCADE (resume_chunks auto-deleted)
+        - PDF removed from Supabase Storage
         Raises 404 if the resume does not exist.
         """
-        # Verify it exists
-        parsed_file = PARSED_DIR / f"{resume_id}.json"
-        if not parsed_file.exists():
-            raise HTTPException(
-                status_code=404,
-                detail=f"Resume '{resume_id}' not found.",
-            )
-
         removed = []
         errors = []
 
-        # 1. Delete from Qdrant (vector store)
+        # 1. Verify resume exists in Supabase DB
         try:
-            count = qdrant_service.delete_resume(resume_id)
-            removed.append(f"qdrant:{count} vectors")
-        except Exception as e:
-            errors.append(f"qdrant: {e}")
-
-        # 2. Delete uploaded PDF
-        pdf_file = UPLOAD_DIR / f"{resume_id}.pdf"
-        if pdf_file.exists():
-            pdf_file.unlink()
-            removed.append("upload pdf")
-
-        # 3. Delete parsed JSON
-        if parsed_file.exists():
-            parsed_file.unlink()
-            removed.append("parsed json")
-
-        # 4. Delete metadata JSON
-        metadata_file = METADATA_DIR / f"{resume_id}.json"
-        if metadata_file.exists():
-            metadata_file.unlink()
-            removed.append("metadata json")
-
-        # 5. Delete extracted text
-        text_file = TEXT_DIR / f"{resume_id}.txt"
-        if text_file.exists():
-            text_file.unlink()
-            removed.append("extracted text")
-
-        # 6. Delete chunk files (pattern: {id}_0.txt, {id}_1.txt, ...)
-        chunk_files = list(CHUNKS_DIR.glob(f"{resume_id}_*.txt"))
-        for f in chunk_files:
-            f.unlink()
-        if chunk_files:
-            removed.append(f"chunks:{len(chunk_files)} files")
-
-        # 7. Remove from hash index if present
-        if HASH_INDEX.exists():
-            try:
-                index = json.loads(HASH_INDEX.read_text(encoding="utf-8"))
-                updated = {
-                    h: rid
-                    for h, rid in index.items()
-                    if rid != resume_id
-                }
-                HASH_INDEX.write_text(
-                    json.dumps(updated, indent=2),
-                    encoding="utf-8",
+            response = supabase_client.table("resumes").select("id, storage_path").eq("id", resume_id).execute()
+            if not response.data:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Resume '{resume_id}' not found.",
                 )
-                if len(updated) < len(index):
-                    removed.append("hash index entry")
-            except Exception as e:
-                errors.append(f"hash_index: {e}")
+            storage_path = response.data[0].get("storage_path", "")
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Error checking resume: {e}")
 
-        print(f"Deleted resume '{resume_id}': {removed}")
+        # 2. Delete PDF from Supabase Storage
+        if storage_path:
+            try:
+                supabase_client.storage.from_("resumes").remove([storage_path])
+                removed.append(f"storage: {storage_path}")
+                logger.info(f"Deleted PDF from storage: {storage_path}")
+            except Exception as e:
+                errors.append(f"storage: {e}")
+                logger.error(f"Failed to delete PDF from storage: {e}")
+
+        # 3. Delete from resumes table (CASCADE deletes resume_chunks automatically)
+        try:
+            supabase_client.table("resumes").delete().eq("id", resume_id).execute()
+            removed.append("db: resumes row + chunks (cascade)")
+            logger.info(f"Deleted resume {resume_id} from database.")
+        except Exception as e:
+            errors.append(f"db: {e}")
+            logger.error(f"Failed to delete resume from database: {e}")
+
+        logger.info(f"Deleted resume '{resume_id}': {removed}")
         if errors:
-            print(f"Errors during delete: {errors}")
+            logger.error(f"Errors during delete of '{resume_id}': {errors}")
 
         return {
             "resume_id": resume_id,

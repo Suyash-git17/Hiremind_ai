@@ -1,0 +1,8 @@
+Job Title: Python Developer & Machine Learning Engineer
+
+Requirements:
+- Strong experience with Python programming language.
+- Experience with FastAPI, Flask, or Django.
+- Experience with Vector Databases or Postgres (e.g. pgvector, Qdrant).
+- Experience building AI pipelines, embeddings, and LLM integrations.
+- Understanding of software engineering best practices.

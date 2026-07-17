@@ -71,7 +71,7 @@ export default function Dashboard() {
         />
 
         <StatCard
-          title="Indexed in Qdrant"
+          title="Indexed (pgvector)"
           value={resumes.length}
         />
 

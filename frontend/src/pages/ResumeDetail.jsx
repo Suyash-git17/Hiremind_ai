@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { Trash2, Phone, Mail, Globe, GitBranch, ArrowLeft } from "lucide-react";
+import { Trash2, Phone, Mail, Globe, GitBranch, ArrowLeft, FileText, Download, Eye, X } from "lucide-react";
 import toast from "react-hot-toast";
 import useResume from "../hooks/useResume";
 import { deleteResume } from "../api/resumeApi";
@@ -10,6 +11,7 @@ export default function ResumeDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { resume, loading } = useResume(id);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const handleDelete = async () => {
     const confirmDelete = window.confirm(
@@ -98,28 +100,28 @@ export default function ResumeDetail() {
             </div>
 
             {/* Contact Details */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3 text-slate-650 bg-slate-50/50 p-4 border border-slate-100 rounded-xl">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3 text-slate-600 bg-slate-50/50 p-4 border border-slate-100 rounded-xl">
               {resume.email && (
                 <a href={`mailto:${resume.email}`} className="flex items-center gap-2 hover:text-indigo-600 transition text-sm">
-                  <Mail className="h-4 w-4 text-slate-405 flex-shrink-0" />
+                  <Mail className="h-4 w-4 text-slate-400 flex-shrink-0" />
                   <span className="truncate">{resume.email}</span>
                 </a>
               )}
               {resume.phone && (
                 <div className="flex items-center gap-2 text-sm">
-                  <Phone className="h-4 w-4 text-slate-405 flex-shrink-0" />
+                  <Phone className="h-4 w-4 text-slate-400 flex-shrink-0" />
                   <span>{resume.phone}</span>
                 </div>
               )}
               {resume.linkedin && (
                 <a href={resume.linkedin} target="_blank" rel="noreferrer" className="flex items-center gap-2 hover:text-indigo-600 transition text-sm">
-                  <Globe className="h-4 w-4 text-slate-405 flex-shrink-0" />
+                  <Globe className="h-4 w-4 text-slate-400 flex-shrink-0" />
                   <span>LinkedIn Profile</span>
                 </a>
               )}
               {resume.github && (
                 <a href={resume.github} target="_blank" rel="noreferrer" className="flex items-center gap-2 hover:text-indigo-600 transition text-sm">
-                  <GitBranch className="h-4 w-4 text-slate-405 flex-shrink-0" />
+                  <GitBranch className="h-4 w-4 text-slate-400 flex-shrink-0" />
                   <span>GitHub Profile</span>
                 </a>
               )}
@@ -127,24 +129,98 @@ export default function ResumeDetail() {
           </div>
         </div>
 
-        {/* Note on Extracted Metadata fields */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-205 shadow-sm">
-          <h3 className="font-bold text-slate-900 text-lg mb-3">Extracted Bio-Data</h3>
-          <p className="text-slate-500 text-sm leading-relaxed mb-4">
-            Below is the structured candidate profile metadata extracted from the parser. To query the full contents of custom projects, education, and professional experience, use the Semantic Search matching search bar.
-          </p>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="p-4 bg-slate-50 border border-slate-100 rounded-xl">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">GitHub Connected</span>
-              <span className="text-sm font-semibold text-slate-700">{resume.github ? "Yes" : "Not Provided"}</span>
+        {/* Resume Download & Preview Action Box */}
+        <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm text-center">
+          <div className="flex flex-col items-center justify-center py-6">
+            <div className="p-4 bg-indigo-50 text-indigo-600 rounded-full mb-4">
+              <FileText className="h-10 w-10" />
             </div>
-            <div className="p-4 bg-slate-50 border border-slate-100 rounded-xl">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">LinkedIn Connected</span>
-              <span className="text-sm font-semibold text-slate-700">{resume.linkedin ? "Yes" : "Not Provided"}</span>
-            </div>
+            <h3 className="font-bold text-slate-900 text-xl mb-2">Original Resume Document</h3>
+            <p className="text-slate-500 text-sm leading-relaxed max-w-md mb-6">
+              Download or preview the original PDF file of {resume.candidate_name}'s resume.
+            </p>
+            {resume.pdf_url ? (
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={async () => {
+                    try {
+                      const res = await fetch(resume.pdf_url);
+                      const blob = await res.blob();
+                      const url = window.URL.createObjectURL(blob);
+                      const link = document.createElement("a");
+                      link.href = url;
+                      link.download = `Resume_${resume.candidate_name.replace(/\s+/g, "_")}.pdf`;
+                      document.body.appendChild(link);
+                      link.click();
+                      link.remove();
+                      window.URL.revokeObjectURL(url);
+                    } catch {
+                      window.open(resume.pdf_url, "_blank");
+                    }
+                  }}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 px-6 rounded-xl shadow-sm hover:shadow transition-all inline-flex items-center gap-2"
+                >
+                  <Download className="h-4 w-4" /> Download PDF
+                </button>
+                <button
+                  onClick={() => setPreviewOpen(true)}
+                  className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-3 px-6 rounded-xl transition-all inline-flex items-center gap-2 border border-slate-200"
+                >
+                  <Eye className="h-4 w-4" /> Preview PDF
+                </button>
+              </div>
+            ) : (
+              <span className="text-red-500 font-medium text-sm">
+                No PDF file linked to this resume. Please re-upload to generate a download link.
+              </span>
+            )}
           </div>
         </div>
       </div>
+
+      {/* PDF Preview Modal */}
+      {previewOpen && resume.pdf_url && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center"
+          style={{ backgroundColor: "rgba(15, 23, 42, 0.75)" }}
+          onClick={() => setPreviewOpen(false)}
+        >
+          <div
+            className="relative bg-white rounded-2xl shadow-2xl flex flex-col"
+            style={{ width: "90vw", height: "90vh", maxWidth: "1100px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 flex-shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg">
+                  <FileText className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-base">{resume.candidate_name}</h3>
+                  <p className="text-slate-400 text-xs">Original Resume Document</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setPreviewOpen(false)}
+                className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* PDF iframe */}
+            <div className="flex-1 overflow-hidden rounded-b-2xl">
+              <iframe
+                src={`${resume.pdf_url}#toolbar=1&navpanes=0`}
+                title={`Resume - ${resume.candidate_name}`}
+                className="w-full h-full border-0"
+                style={{ minHeight: 0 }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </PageContainer>
   );
 }

@@ -4,6 +4,7 @@ import {
   Upload,
   Search,
   FileText,
+  Briefcase,
 } from "lucide-react";
 
 const links = [
@@ -21,6 +22,11 @@ const links = [
     name: "Search",
     path: "/search",
     icon: Search,
+  },
+  {
+    name: "Upload JD",
+    path: "/match-jd",
+    icon: Briefcase,
   },
   {
     name: "Resumes",

@@ -4,6 +4,7 @@ import Upload from "../pages/Upload";
 import Dashboard from "../pages/Dashboard";
 import ResumeDetail from "../pages/ResumeDetail";
 import Search from "../pages/Search";
+import UploadJD from "../pages/UploadJD";
 import NotFound from "../pages/NotFound";
 
 export default function AppRouter() {
@@ -21,6 +22,8 @@ export default function AppRouter() {
             />
 
             <Route path="/search" element={<Search />} />
+
+            <Route path="/match-jd" element={<UploadJD />} />
 
             <Route path="*" element={<NotFound />} />
         </Routes>

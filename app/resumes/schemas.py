@@ -14,6 +14,7 @@ class ResumeDetail(BaseModel):
     phone: str
     github: str
     linkedin: str
+    pdf_url: str = ""
 
 
 class ResumeListResponse(BaseModel):

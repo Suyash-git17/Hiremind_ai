@@ -44,3 +44,11 @@ build_output.log
 
 # Zip
 *.zip
+
+# IDE MCP secrets
+.gemini/settings.json
+
+# Temp upload directory
+temp_uploads/
+
+temp_uploads/

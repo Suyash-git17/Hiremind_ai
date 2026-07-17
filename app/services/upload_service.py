@@ -1,6 +1,4 @@
 import hashlib
-import json
-import shutil
 from pathlib import Path
 
 from fastapi import UploadFile
@@ -11,73 +9,58 @@ from app.utils.file_utils import (
     generate_resume_id,
     get_file_extension,
 )
+from app.vectorstore.supabase_service import supabase_service
 
-UPLOAD_DIR = Path("data/uploads")
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
-HASH_INDEX = Path("data/hash_index.json")
+TEMP_DIR = Path("temp_uploads")
+TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class UploadService:
-
-    def _load_hash_index(self) -> dict:
-        if HASH_INDEX.exists():
-            return json.loads(HASH_INDEX.read_text(encoding="utf-8"))
-        return {}
-
-    def _save_hash_index(self, index: dict) -> None:
-        HASH_INDEX.write_text(
-            json.dumps(index, indent=2),
-            encoding="utf-8",
-        )
 
     async def upload_resume(
         self,
         file: UploadFile,
     ):
-
         extension = get_file_extension(file.filename)
 
         if extension not in ALLOWED_EXTENSIONS:
             raise ValueError("Only PDF files are allowed.")
 
-        # Read file content once
+        # Read file content
         content = await file.read()
 
         # Compute SHA-256 hash for duplicate detection
         file_hash = hashlib.sha256(content).hexdigest()
 
-        # Check hash index for duplicates
-        hash_index = self._load_hash_index()
-        if file_hash in hash_index:
-            existing_id = hash_index[file_hash]
-            metadata_path = Path("data/metadata") / f"{existing_id}.json"
-            if metadata_path.exists():
-                # Genuine duplicate — fully indexed resume exists
-                raise ValueError(
-                    f"This resume was already uploaded (existing ID: {existing_id}). "
-                    "Please upload a different file."
-                )
-            else:
-                # Stale hash: previous upload failed/was deleted — allow re-upload
-                del hash_index[file_hash]
-                self._save_hash_index(hash_index)
+        # Check Supabase database for duplicate (replaces hash_index.json)
+        existing_id = supabase_service.check_file_hash_exists(file_hash)
+        if existing_id:
+            raise ValueError(
+                f"This resume has already been uploaded (existing ID: {existing_id}). "
+                "Please upload a different file."
+            )
 
-        # Generate unique ID and save
+        # Generate unique ID
         resume_id = generate_resume_id()
-        destination = UPLOAD_DIR / f"{resume_id}.pdf"
-        destination.write_bytes(content)
 
-        # Record the hash so future uploads of the same file are rejected
-        hash_index[file_hash] = resume_id
-        self._save_hash_index(hash_index)
+        # Write to temporary local file for PDF extraction
+        temp_pdf_path = TEMP_DIR / f"{resume_id}.pdf"
+        temp_pdf_path.write_bytes(content)
 
-        ingestion_service.process(
-            resume_id=resume_id,
-            pdf_path=destination,
-        )
+        try:
+            # Run full ingestion pipeline: extract → parse → chunk → embed → store in Supabase
+            ingestion_service.process(
+                resume_id=resume_id,
+                pdf_path=temp_pdf_path,
+                file_hash=file_hash,
+            )
 
-        return resume_id, destination.name
+        finally:
+            # Always clean up temp file after ingestion (pass or fail)
+            if temp_pdf_path.exists():
+                temp_pdf_path.unlink()
+
+        return resume_id, file.filename
 
 
-upload_service = UploadService()
+upload_service = UploadService()
