@@ -5,7 +5,7 @@
 __pycache__/
 *.py[cod]
 *$py.class
-
+node_modules/
 # Environment Variables
 .env
 
@@ -32,3 +32,15 @@ htmlcov/
 
 # Local Data
 data/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Temp scripts
+cleanup_duplicates.py
+build_output.log
+
+# Zip
+*.zip
