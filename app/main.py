@@ -11,11 +11,12 @@ app = FastAPI(
     description="Production-Ready Multi-Agent Resume Intelligence Platform",
 )
 
+# Parse origins if they are list/separated or single string
+origins = [origin.strip() for origin in settings.ALLOWED_ORIGINS.split(",") if origin.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-    ],
+    allow_origins=origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
