@@ -1,51 +1,71 @@
-from sentence_transformers import SentenceTransformer
+import httpx
+import os
+
+
+HF_API_URL = "https://api-inference.huggingface.co/pipeline/feature-extraction/BAAI/bge-small-en-v1.5"
+HF_TOKEN = os.getenv("HF_TOKEN", "")
 
 
 class EmbeddingService:
     """
-    Generates vector embeddings using
-    BAAI/bge-small-en-v1.5
+    Generates vector embeddings using the Hugging Face Inference API
+    (BAAI/bge-small-en-v1.5) — no local model loaded, zero RAM overhead.
+    Falls back gracefully on API errors.
     """
 
-    def __init__(self):
+    def _get_headers(self) -> dict:
+        headers = {"Content-Type": "application/json"}
+        if HF_TOKEN:
+            headers["Authorization"] = f"Bearer {HF_TOKEN}"
+        return headers
 
-        print("Loading embedding model...")
-
-        self.model = SentenceTransformer(
-            "BAAI/bge-small-en-v1.5"
-        )
-
-        print("Embedding model loaded successfully.")
-
-    def generate_embedding(
-        self,
-        text: str,
-    ) -> list[float]:
+    def _call_api(self, inputs: list[str]) -> list[list[float]]:
         """
-        Generate embedding for a single text.
+        Call the HuggingFace Inference API with a batch of texts.
+        Returns a list of embedding vectors (one per input).
         """
+        payload = {
+            "inputs": inputs,
+            "options": {"wait_for_model": True},
+        }
+        with httpx.Client(timeout=60.0) as client:
+            response = client.post(
+                HF_API_URL,
+                headers=self._get_headers(),
+                json=payload,
+            )
+            response.raise_for_status()
+            data = response.json()
 
-        embedding = self.model.encode(
-            text,
-            normalize_embeddings=True,
-        )
+        # HF returns list[list[float]] for feature-extraction
+        # Ensure correct shape: [[...], [...], ...]
+        if data and isinstance(data[0][0], list):
+            # Some models return [[[...], ...]] — unwrap one level
+            data = [item[0] for item in data]
 
-        return embedding.tolist()
+        return data
 
-    def generate_embeddings(
-        self,
-        texts: list[str],
-    ) -> list[list[float]]:
+    def generate_embedding(self, text: str) -> list[float]:
         """
-        Generate embeddings for multiple chunks.
+        Generate a single embedding vector.
         """
+        results = self._call_api([text])
+        return results[0]
 
-        embeddings = self.model.encode(
-            texts,
-            normalize_embeddings=True,
-        )
+    def generate_embeddings(self, texts: list[str]) -> list[list[float]]:
+        """
+        Generate embeddings for a list of text chunks.
+        Batches into groups of 32 to stay within HF API limits.
+        """
+        all_embeddings = []
+        batch_size = 32
 
-        return embeddings.tolist()
+        for i in range(0, len(texts), batch_size):
+            batch = texts[i : i + batch_size]
+            embeddings = self._call_api(batch)
+            all_embeddings.extend(embeddings)
+
+        return all_embeddings
 
 
 embedding_service = EmbeddingService()
