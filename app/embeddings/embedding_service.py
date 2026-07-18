@@ -1,86 +1,91 @@
-import time
 import os
 import httpx
 
 
-HF_API_URL = "https://api-inference.huggingface.co/models/BAAI/bge-small-en-v1.5"
-HF_TOKEN = os.getenv("HF_TOKEN", "")
-
-MAX_RETRIES = 4
-RETRY_DELAY = 3  # seconds (model may be loading on first call)
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 
 
 class EmbeddingService:
     """
-    Generates vector embeddings via the Hugging Face Inference API
-    (BAAI/bge-small-en-v1.5, 384-dim). No local model loaded — zero RAM overhead.
+    Generates vector embeddings using Google's Gemini embedding-001 model (768 dimensions).
+    Queries the Gemini API directly over HTTP, avoiding heavy local dependencies.
     """
 
-    def _get_headers(self) -> dict:
-        headers = {"Content-Type": "application/json"}
-        if HF_TOKEN:
-            headers["Authorization"] = f"Bearer {HF_TOKEN}"
-        return headers
+    def __init__(self):
+        if not GEMINI_API_KEY:
+            # Try loading it dynamically if loaded late helper
+            print("Warning: GEMINI_API_KEY not set yet in environment variables.")
 
-    def _call_api(self, inputs: list[str]) -> list[list[float]]:
-        """
-        Call the HuggingFace feature-extraction Inference API.
-        Retries up to MAX_RETRIES times to handle model cold-starts (503).
-        """
-        payload = {
-            "inputs": inputs,
-            "options": {"wait_for_model": True, "use_cache": True},
-        }
-
-        last_error = None
-        for attempt in range(1, MAX_RETRIES + 1):
-            try:
-                with httpx.Client(timeout=90.0) as client:
-                    response = client.post(
-                        HF_API_URL,
-                        headers=self._get_headers(),
-                        json=payload,
-                    )
-                    response.raise_for_status()
-                    data = response.json()
-
-                # HF feature-extraction returns list[list[float]] or list[list[list[float]]]
-                # Some model configs wrap each embedding in extra list — unwrap if needed
-                if data and isinstance(data[0], list) and isinstance(data[0][0], list):
-                    data = [item[0] for item in data]
-
-                return data
-
-            except httpx.HTTPStatusError as e:
-                if e.response.status_code == 503:
-                    # Model is loading — wait and retry
-                    print(f"HF model loading (attempt {attempt}/{MAX_RETRIES}), retrying in {RETRY_DELAY}s...")
-                    time.sleep(RETRY_DELAY)
-                    last_error = e
-                else:
-                    raise
-            except Exception as e:
-                last_error = e
-                print(f"HF API error (attempt {attempt}/{MAX_RETRIES}): {e}")
-                time.sleep(RETRY_DELAY)
-
-        raise RuntimeError(f"HuggingFace Inference API failed after {MAX_RETRIES} attempts: {last_error}")
+    def _get_api_key(self) -> str:
+        key = GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "")
+        if not key:
+            raise ValueError(
+                "GEMINI_API_KEY is not defined. Please add it to your environment variables."
+            )
+        return key
 
     def generate_embedding(self, text: str) -> list[float]:
-        """Generate a single embedding vector."""
-        return self._call_api([text])[0]
+        """
+        Generate embedding for a single text using models/embedding-001.
+        """
+        api_key = self._get_api_key()
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key={api_key}"
+
+        payload = {
+            "content": {
+                "parts": [{"text": text}]
+            }
+        }
+
+        with httpx.Client(timeout=45.0) as client:
+            response = client.post(
+                url,
+                headers={"Content-Type": "application/json"},
+                json=payload,
+            )
+            response.raise_for_status()
+            data = response.json()
+
+        return data["embedding"]["values"]
 
     def generate_embeddings(self, texts: list[str]) -> list[list[float]]:
         """
-        Generate embeddings for a list of text chunks.
-        Batched in groups of 32 to stay within HF API payload limits.
+        Generate embeddings for a list of texts using models/embedding-001.
+        Batches selections to avoid HTTP request size limits.
         """
-        all_embeddings: list[list[float]] = []
-        batch_size = 32
+        if not texts:
+            return []
+
+        api_key = self._get_api_key()
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents?key={api_key}"
+
+        all_embeddings = []
+        batch_size = 20  # Batch to avoid too large payloads
 
         for i in range(0, len(texts), batch_size):
-            batch = texts[i: i + batch_size]
-            batch_embeddings = self._call_api(batch)
+            batch = texts[i : i + batch_size]
+            
+            requests_payload = []
+            for t in batch:
+                requests_payload.append({
+                    "model": "models/gemini-embedding-001",
+                    "content": {
+                        "parts": [{"text": t}]
+                    }
+                })
+
+            payload = {"requests": requests_payload}
+
+            with httpx.Client(timeout=60.0) as client:
+                response = client.post(
+                    url,
+                    headers={"Content-Type": "application/json"},
+                    json=payload,
+                )
+                response.raise_for_status()
+                data = response.json()
+
+            batch_embeddings = [emb["values"] for emb in data["embeddings"]]
             all_embeddings.extend(batch_embeddings)
 
         return all_embeddings
