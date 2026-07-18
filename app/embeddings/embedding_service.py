@@ -1,16 +1,19 @@
-import httpx
+import time
 import os
+import httpx
 
 
-HF_API_URL = "https://api-inference.huggingface.co/pipeline/feature-extraction/BAAI/bge-small-en-v1.5"
+HF_API_URL = "https://api-inference.huggingface.co/models/BAAI/bge-small-en-v1.5"
 HF_TOKEN = os.getenv("HF_TOKEN", "")
+
+MAX_RETRIES = 4
+RETRY_DELAY = 3  # seconds (model may be loading on first call)
 
 
 class EmbeddingService:
     """
-    Generates vector embeddings using the Hugging Face Inference API
-    (BAAI/bge-small-en-v1.5) — no local model loaded, zero RAM overhead.
-    Falls back gracefully on API errors.
+    Generates vector embeddings via the Hugging Face Inference API
+    (BAAI/bge-small-en-v1.5, 384-dim). No local model loaded — zero RAM overhead.
     """
 
     def _get_headers(self) -> dict:
@@ -21,49 +24,64 @@ class EmbeddingService:
 
     def _call_api(self, inputs: list[str]) -> list[list[float]]:
         """
-        Call the HuggingFace Inference API with a batch of texts.
-        Returns a list of embedding vectors (one per input).
+        Call the HuggingFace feature-extraction Inference API.
+        Retries up to MAX_RETRIES times to handle model cold-starts (503).
         """
         payload = {
             "inputs": inputs,
-            "options": {"wait_for_model": True},
+            "options": {"wait_for_model": True, "use_cache": True},
         }
-        with httpx.Client(timeout=60.0) as client:
-            response = client.post(
-                HF_API_URL,
-                headers=self._get_headers(),
-                json=payload,
-            )
-            response.raise_for_status()
-            data = response.json()
 
-        # HF returns list[list[float]] for feature-extraction
-        # Ensure correct shape: [[...], [...], ...]
-        if data and isinstance(data[0][0], list):
-            # Some models return [[[...], ...]] — unwrap one level
-            data = [item[0] for item in data]
+        last_error = None
+        for attempt in range(1, MAX_RETRIES + 1):
+            try:
+                with httpx.Client(timeout=90.0) as client:
+                    response = client.post(
+                        HF_API_URL,
+                        headers=self._get_headers(),
+                        json=payload,
+                    )
+                    response.raise_for_status()
+                    data = response.json()
 
-        return data
+                # HF feature-extraction returns list[list[float]] or list[list[list[float]]]
+                # Some model configs wrap each embedding in extra list — unwrap if needed
+                if data and isinstance(data[0], list) and isinstance(data[0][0], list):
+                    data = [item[0] for item in data]
+
+                return data
+
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code == 503:
+                    # Model is loading — wait and retry
+                    print(f"HF model loading (attempt {attempt}/{MAX_RETRIES}), retrying in {RETRY_DELAY}s...")
+                    time.sleep(RETRY_DELAY)
+                    last_error = e
+                else:
+                    raise
+            except Exception as e:
+                last_error = e
+                print(f"HF API error (attempt {attempt}/{MAX_RETRIES}): {e}")
+                time.sleep(RETRY_DELAY)
+
+        raise RuntimeError(f"HuggingFace Inference API failed after {MAX_RETRIES} attempts: {last_error}")
 
     def generate_embedding(self, text: str) -> list[float]:
-        """
-        Generate a single embedding vector.
-        """
-        results = self._call_api([text])
-        return results[0]
+        """Generate a single embedding vector."""
+        return self._call_api([text])[0]
 
     def generate_embeddings(self, texts: list[str]) -> list[list[float]]:
         """
         Generate embeddings for a list of text chunks.
-        Batches into groups of 32 to stay within HF API limits.
+        Batched in groups of 32 to stay within HF API payload limits.
         """
-        all_embeddings = []
+        all_embeddings: list[list[float]] = []
         batch_size = 32
 
         for i in range(0, len(texts), batch_size):
-            batch = texts[i : i + batch_size]
-            embeddings = self._call_api(batch)
-            all_embeddings.extend(embeddings)
+            batch = texts[i: i + batch_size]
+            batch_embeddings = self._call_api(batch)
+            all_embeddings.extend(batch_embeddings)
 
         return all_embeddings
 
