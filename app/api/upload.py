@@ -1,5 +1,6 @@
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
+from app.core.logger import logger
 from app.schemas.upload import UploadResponse
 from app.services.upload_service import upload_service
 
@@ -32,5 +33,12 @@ async def upload_resume(
 
         raise HTTPException(
             status_code=400,
+            detail=str(e),
+        )
+
+    except Exception as e:
+        logger.exception("Unexpected error during resume upload")
+        raise HTTPException(
+            status_code=500,
             detail=str(e),
         )
